@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>PC28 预测系统 - 7y专版</title>
+<style>
+body { background:#f5f5f5; color:#333; font-family:Consolas,"Microsoft YaHei",monospace; padding:20px; white-space:pre-wrap; }
+h1 { text-align:center; color:#e63946; }
+#output { background:#fff; border:1px solid #ddd; border-radius:8px; padding:15px; margin-top:15px; max-height:90vh; overflow-y:auto; font-size:14px; line-height:1.6; }
+#bar { display:flex; gap:10px; align-items:center; margin-bottom:10px; }
+#msg { color:#666; font-size:13px; }
+</style>
+</head>
+<body>
+
+<div id="bar"><span id="msg">正在启动...</span></div>
+<h1>🎲 TG→Cc @jxisj8 → πe @isus666</h1>
+<div id="output">正在启动...</div>
+
+<script>
+const API_URL="https://pc28.help/api/kj.json?nbr=60";
+const ALL_GROUPS=['小单','小双','大单','大双'];
+const get_type=s=>(s>=14?'大':'小')+(s%2?'单':'双');
+
+// ===== 7y杀组算法 =====
+function predict_kill_7y(data_arr){
+    if(data_arr.length<2)return null;
+    const l=data_arr[data_arr.length-1],y7=l.sum%7,cn=l.nums,c=[];
+    for(let i=0;i<data_arr.length-1;i++)if(data_arr[i].sum%7===y7)c.push(data_arr[i]);
+    c.reverse();const rf=c.slice(0,5);if(!rf.length)return null;
+    const rl={0:'shi',1:'ge',2:'bai',3:'bai_shi',4:'ge',5:'shi',6:'bai'};
+    const tk={0:'小单',1:'大单',2:'小双',3:'大双',4:'小单'};
+    const kg=[];
+    for(const r of rf){const nn=[...cn];const ru=rl[y7];
+        if(ru==='bai')nn[0]=(cn[0]+r.nums[0])%10;
+        else if(ru==='shi')nn[1]=(cn[1]+r.nums[1])%10;
+        else if(ru==='ge')nn[2]=(cn[2]+r.nums[2])%10;
+        else if(ru==='bai_shi'){const v=(cn[0]+cn[1]+r.nums[0]+r.nums[1])%10;nn[0]=nn[1]=v;}
+        const nt=nn.reduce((a,b)=>a+b,0),ny=nt%7;if(ny!==5&&ny!==6)kg.push(tk[ny]);
+    }
+    if(!kg.length)return null;
+    const vt={};kg.forEach(k=>vt[k]=(vt[k]||0)+1);
+    return Object.keys(vt).reduce((a,b)=>vt[a]>vt[b]?a:b);
+}
+
+// ===== 回测某期的7y杀组 =====
+function getKill7yAt(data_arr,idx){
+    if(idx<1||idx>=data_arr.length)return null;
+    const cu=data_arr[idx],y7=cu.sum%7,cn=cu.nums,cd=[];
+    for(let i=0;i<idx;i++)if(data_arr[i].sum%7===y7)cd.push(data_arr[i]);
+    cd.reverse();const rf=cd.slice(0,5);if(!rf.length)return null;
+    const rl={0:'shi',1:'ge',2:'bai',3:'bai_shi',4:'ge',5:'shi',6:'bai'};
+    const tk={0:'小单',1:'大单',2:'小双',3:'大双',4:'小单'};
+    const kg=[];
+    for(const r of rf){const nn=[...cn];const ru=rl[y7];
+        if(ru==='bai')nn[0]=(cn[0]+r.nums[0])%10;
+        else if(ru==='shi')nn[1]=(cn[1]+r.nums[1])%10;
+        else if(ru==='ge')nn[2]=(cn[2]+r.nums[2])%10;
+        else if(ru==='bai_shi'){const v=(cn[0]+cn[1]+r.nums[0]+r.nums[1])%10;nn[0]=nn[1]=v;}
+        const nt=nn.reduce((a,b)=>a+b,0),ny=nt%7;if(ny!==5&&ny!==6)kg.push(tk[ny]);
+    }
+    if(!kg.length)return null;
+    const vt={};kg.forEach(k=>vt[k]=(vt[k]||0)+1);
+    return Object.keys(vt).reduce((a,b)=>vt[a]>vt[b]?a:b);
+}
+
+async function fetch_data(){
+    try{const r=await fetch(API_URL);if(!r.ok)throw new Error();const d=await r.json();
+        if(d.message!=='success')throw new Error();
+        const rec=d.data.map(row=>{const n=row.number.split('+').map(Number),s=n.reduce((a,b)=>a+b,0);return{period:String(row.nbr),nums:n,sum:s,type:get_type(s)};});
+        rec.sort((a,b)=>a.period.localeCompare(b.period));return[rec,d.countdown||'未知'];
+    }catch(e){console.error(e);return[null,null];}
+}
+
+function isKillCorrect(killed,actual){return killed!==actual;}
+
+function formatLogBlock(title,logs){
+    if(!logs.length)return'';
+    let s='\n'+'-'.repeat(62)+'\n'+title+':\n'+'-'.repeat(62)+'\n';
+    [...logs].reverse().forEach(e=>{
+        const m=e.correct?'✅杀对':'❌杀错';
+        s+=`  ${e.killPeriod}期 杀[${e.killGroup}] → ${e.openPeriod}期开[${e.openType}] ${m}\n`;
+    });
+    const c=logs.filter(e=>e.correct).length;
+    s+='-'.repeat(62)+'\n'+`  杀对: ${c}  杀错: ${logs.length-c}\n`+'-'.repeat(62)+'\n';
+    return s;
+}
+
+// ===== 7y近50期历史记录 =====
+function calc7yHistory(data_arr){
+    const len=data_arr.length;
+    if(len<51)return[];
+    const logs=[];
+    for(let i=len-50;i<len-1;i++){
+        const kp=data_arr[i].period,op=data_arr[i+1].period,ot=data_arr[i+1].type;
+        const k7=getKill7yAt(data_arr,i);
+        if(k7)logs.push({killPeriod:kp,killGroup:k7,openPeriod:op,openType:ot,correct:isKillCorrect(k7,ot)});
+    }
+    return logs;
+}
+
+// ===== 主输出 =====
+function buildOutput(data_arr){
+    const latest=data_arr[data_arr.length-1];
+    const k7=predict_kill_7y(data_arr);
+
+    let out='';
+    out+='\n'+'='.repeat(60)+'\n';
+    out+=`最新开奖: ${latest.period}期 ${latest.nums.join('+')}=${latest.sum} [${latest.type}]\n`;
+    out+=`\n7y杀组: ${k7}\n`;
+    out+=`\n★ 本期杀组: ${k7}\n`;
+
+    // 趋势
+    const r5=data_arr.slice(-5);
+    const bc=r5.filter(r=>r.sum>=14).length;
+    const sc=r5.filter(r=>r.sum%2===1).length;
+    const av=r5.reduce((s,r)=>s+r.sum,0)/5;
+    out+='\n'+'='.repeat(60)+'\n';
+    out+=`趋势: 大数${bc}/5期 单数${sc}/5期 平均${av.toFixed(1)}\n`;
+    out+='='.repeat(60)+'\n';
+
+    return out;
+}
+
+// ===== 主循环 =====
+let lastPeriod=null,autoTimer=null,cached7yLogs=[];
+
+async function checkOnce(){
+    document.getElementById('msg').textContent='检测中...';
+    const [data_arr,cd]=await fetch_data();
+    if(!data_arr){document.getElementById('msg').textContent='获取数据失败，30秒后重试';return;}
+    const latest=data_arr[data_arr.length-1];
+    if(latest.period!==lastPeriod){
+        cached7yLogs=calc7yHistory(data_arr);
+        const mainOut=buildOutput(data_arr);
+        document.getElementById('output').innerText=mainOut;
+
+        let hs='\n'+'='.repeat(64)+'\n📊 7y杀组历史记录（近50期，最新在上）:\n'+'='.repeat(64)+'\n';
+        hs+=formatLogBlock('7y杀组',cached7yLogs);
+        document.getElementById('output').innerText+=hs;
+
+        lastPeriod=latest.period;
+        document.getElementById('msg').textContent=`已更新至 ${latest.period} 期，等待下期开奖...`;
+    }else{document.getElementById('msg').textContent=`当前 ${latest.period} 期，倒计时: ${cd}，等待新期...`;}
+}
+
+checkOnce();
+autoTimer=setInterval(checkOnce,30000);
+</script>
+</body>
+  </html>
